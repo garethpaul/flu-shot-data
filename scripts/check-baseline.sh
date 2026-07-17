@@ -930,13 +930,31 @@ if ! grep -Fq "class CDCNoRedirectHandler" "$ROOT_DIR/flushot.py" ||
   ! grep -Fq "validate_fetch_url(newurl)" "$ROOT_DIR/flushot.py" ||
   ! grep -Fq "CDC fetch redirects are not allowed" "$ROOT_DIR/flushot.py" ||
   ! grep -Fq "validate_fetch_url(response.geturl())" "$ROOT_DIR/flushot.py" ||
-  ! grep -Fq "MAX_RESPONSE_BYTES = 2 * 1024 * 1024" "$ROOT_DIR/flushot.py" ||
+  ! grep -Eq '^MAX_RESPONSE_BYTES = 2 \* 1024 \* 1024$' "$ROOT_DIR/flushot.py" ||
   ! grep -Fq "def read_response_bytes" "$ROOT_DIR/flushot.py" ||
   ! grep -Fq "test_redirect_handler_revalidates_targets" "$ROOT_DIR/tests/test_flushot.py" ||
   ! grep -Fq "test_read_response_rejects_streamed_oversize" "$ROOT_DIR/tests/test_flushot.py" ||
   ! grep -Fq "test_fetch_html_uses_validated_bounded_response" "$ROOT_DIR/tests/test_flushot.py" ||
   ! grep -Fq "test_fetch_html_rejects_untrusted_final_url" "$ROOT_DIR/tests/test_flushot.py"; then
   printf '%s\n' "Live CDC fetches must revalidate redirects and bound response resources." >&2
+  exit 1
+fi
+
+# The pin above is byte-exact on the shipped spelling of MAX_RESPONSE_BYTES, so it
+# rejects a trailing-factor append ("... * 1024 * 1024 * 16"). A textual pin alone
+# still cannot see a re-spelled bound ("32 * 1024 * 1024"), and every other bound
+# test overrides the default via max_bytes=, so those tests cannot observe the
+# constant moving either. These executed assertions close that gap by value: they
+# call the entry points with no max_bytes and assert the effective 2 MiB bound.
+# Keep the grep and the tests together -- the grep catches deletion of the tests,
+# the tests catch any widening the grep cannot spell.
+if ! grep -Eq '^    EXPECTED_MAX_RESPONSE_BYTES = 2097152' "$ROOT_DIR/tests/test_flushot.py" ||
+  ! grep -Fq "class ResponseSizeBoundDefaultTests" "$ROOT_DIR/tests/test_flushot.py" ||
+  ! grep -Fq "test_max_response_bytes_effective_value_is_two_mebibytes" "$ROOT_DIR/tests/test_flushot.py" ||
+  ! grep -Fq "test_fetch_entry_points_default_to_the_shipped_response_bound" "$ROOT_DIR/tests/test_flushot.py" ||
+  ! grep -Fq "test_fetch_html_rejects_declared_body_over_the_default_bound" "$ROOT_DIR/tests/test_flushot.py" ||
+  ! grep -Fq "test_fetch_html_accepts_declared_body_at_the_default_bound" "$ROOT_DIR/tests/test_flushot.py"; then
+  printf '%s\n' "The effective 2 MiB response bound must stay asserted by value, not by spelling." >&2
   exit 1
 fi
 

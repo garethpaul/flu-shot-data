@@ -1,5 +1,6 @@
 import csv
 import copy
+import inspect
 import json
 import os
 import stat
@@ -2329,6 +2330,75 @@ class FluShotParserTests(unittest.TestCase):
         with patch("flushot.build_opener", return_value=opener):
             with self.assertRaisesRegex(ValueError, "cdc.gov"):
                 flushot.fetch_html(max_bytes=20)
+
+
+class ResponseSizeBoundDefaultTests(unittest.TestCase):
+    """Assert the *effective* response bound, independent of how it is spelled.
+
+    Every other bound test in this file passes an explicit ``max_bytes``
+    (10, 20, 30, 40), which overrides the default and therefore structurally
+    cannot observe ``MAX_RESPONSE_BYTES`` moving. These tests deliberately
+    never pass ``max_bytes``, so they fail if the shipped bound changes value
+    or is unwired from a fetch entry point -- however it is written.
+    """
+
+    EXPECTED_MAX_RESPONSE_BYTES = 2097152  # 2 MiB, stated as a literal on purpose.
+
+    FETCH_ENTRY_POINTS = (
+        "fetch_html",
+        "fetch_fluview_phase2_init",
+        "fetch_fluview_phase2_region_data",
+        "fetch_fluview_phase2_line_csv",
+        "fetch_fluview_phase4_init",
+    )
+
+    def test_max_response_bytes_effective_value_is_two_mebibytes(self):
+        self.assertEqual(
+            self.EXPECTED_MAX_RESPONSE_BYTES,
+            flushot.MAX_RESPONSE_BYTES,
+        )
+
+    def test_fetch_entry_points_default_to_the_shipped_response_bound(self):
+        for name in self.FETCH_ENTRY_POINTS:
+            with self.subTest(entry_point=name):
+                default = (
+                    inspect.signature(getattr(flushot, name))
+                    .parameters["max_bytes"]
+                    .default
+                )
+                self.assertEqual(self.EXPECTED_MAX_RESPONSE_BYTES, default)
+
+    def test_fetch_html_rejects_declared_body_over_the_default_bound(self):
+        response = FakeResponse(
+            headers={
+                "Content-Type": "text/html; charset=utf-8",
+                "Content-Length": str(self.EXPECTED_MAX_RESPONSE_BYTES + 1),
+            },
+        )
+        opener = FakeOpener(response)
+
+        with patch("flushot.build_opener", return_value=opener):
+            with self.assertRaisesRegex(
+                ValueError,
+                r"^CDC response exceeds the maximum allowed size\.$",
+            ):
+                flushot.fetch_html()
+
+        self.assertEqual(0, response.read_calls)
+
+    def test_fetch_html_accepts_declared_body_at_the_default_bound(self):
+        body = b"a" * self.EXPECTED_MAX_RESPONSE_BYTES
+        response = FakeResponse(
+            body=body,
+            headers={
+                "Content-Type": "text/html; charset=utf-8",
+                "Content-Length": str(self.EXPECTED_MAX_RESPONSE_BYTES),
+            },
+        )
+        opener = FakeOpener(response)
+
+        with patch("flushot.build_opener", return_value=opener):
+            self.assertEqual(body.decode("utf-8"), flushot.fetch_html())
 
 
 if __name__ == "__main__":

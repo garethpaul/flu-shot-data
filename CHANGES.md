@@ -1,5 +1,35 @@
 # Changes
 
+## 2026-07-17 - P1 - Assert the effective response bound by value
+
+### Summary
+
+Closed a verification gap that let the 2 MiB CDC response bound be widened
+without limit while `make check` stayed green. The bound was pinned only by
+`grep -Fq "MAX_RESPONSE_BYTES = 2 * 1024 * 1024"`; `grep -F` matches a prefix,
+so appending a factor kept the pin matching, and every bound test passed an
+explicit `max_bytes=` that overrode the default, so no test could observe the
+constant moving.
+
+### Work completed
+
+- Anchored the `MAX_RESPONSE_BYTES` pin to the whole shipped line, the form
+  this gate already uses for the CI workflow, rejecting a trailing-factor
+  append.
+- Added `ResponseSizeBoundDefaultTests`, which never passes `max_bytes` and so
+  asserts the effective bound: the constant by literal, the default of all five
+  fetch entry points, and rejection/acceptance at the 2 MiB boundary through
+  `fetch_html()`. These catch a re-spelled bound that no textual pin can see.
+- Registered the new tests in the baseline so their deletion fails the gate.
+
+### Verification
+
+`MAX_RESPONSE_BYTES = 2 * 1024 * 1024 * 10**12` previously passed at exit 0
+with 120/120 tests green; it now fails. Seven isolated mutations were rejected:
+factor append, two re-spellings at equal and larger value, entry-point
+unwiring, test deletion, and widening the constant together with the test's
+own expectation.
+
 ## 2026-06-26 15:32 PDT - P1 - Publish FluView v2 explicitly
 
 ### Summary
